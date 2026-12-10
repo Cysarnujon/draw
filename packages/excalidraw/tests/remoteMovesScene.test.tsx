@@ -1,5 +1,6 @@
 import React from "react";
 
+import * as Element from "@excalidraw/element";
 import { CaptureUpdateAction } from "@excalidraw/history";
 
 import type { ExcalidrawElement } from "@excalidraw/element/types";
@@ -8,7 +9,15 @@ import { Excalidraw } from "../index";
 import * as StaticScene from "../renderer/staticScene";
 
 import { API } from "./helpers/api";
-import { act, render, waitFor } from "./test-utils";
+import {
+  act,
+  mockBoundingClientRect,
+  render,
+  restoreOriginalGetBoundingClientRect,
+  waitFor,
+} from "./test-utils";
+
+import type { Collaborator, SocketId } from "../types";
 
 const { h } = window;
 
@@ -58,8 +67,8 @@ describe("updateScene with animateMoves", () => {
     // and it is drawn from where it was
     expect(
       h.app.remoteMoves
-        .offsets(before, h.app.scene.getNonDeletedElementsMap())
-        .get(element.id),
+        .show(before, h.app.scene.getNonDeletedElementsMap())
+        .offsets.get(element.id),
     ).toEqual({
       x: -40,
       y: 0,
@@ -71,10 +80,10 @@ describe("updateScene with animateMoves", () => {
     );
     // until it got there, when drawing it again and again stops
     expect(
-      h.app.remoteMoves.offsets(
+      h.app.remoteMoves.show(
         performance.now() + 1000,
         h.app.scene.getNonDeletedElementsMap(),
-      ).size,
+      ).offsets.size,
     ).toBe(0);
     await waitFor(() =>
       expect(h.app.remoteMoves.isMoving(performance.now())).toBe(false),
@@ -83,6 +92,93 @@ describe("updateScene with animateMoves", () => {
     const drawn = rendering.mock.calls.length;
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(rendering.mock.calls.length).toBe(drawn);
+  });
+
+  it("draws a resized element on its way, between the sizes", async () => {
+    mockBoundingClientRect();
+    const { element } = await setup();
+    // when the step arrives and the time of the frame being drawn: the
+    // test's own, so that it doesn't matter how long anything takes
+    const ARRIVAL = 5000;
+    let frame = ARRIVAL;
+    Object.defineProperty(document, "timeline", {
+      configurable: true,
+      get: () => ({ currentTime: frame }),
+    });
+    let duration = 0;
+    const update = h.app.remoteMoves.update.bind(h.app.remoteMoves);
+    vi.spyOn(h.app.remoteMoves, "update").mockImplementation((prev, next) => {
+      const durations = update(prev, next, ARRIVAL);
+      duration = durations!.get(element.id)!;
+      return durations;
+    });
+    try {
+      const renderElement = vi.spyOn(Element, "renderElement");
+      const widthDrawn = () =>
+        renderElement.mock.calls.findLast(
+          ([drawn]) => drawn.id === element.id,
+        )?.[0].width;
+
+      act(() =>
+        h.app.api.updateScene({
+          elements: [{ ...moved(element, 0), width: element.width + 40 }],
+          captureUpdate: CaptureUpdateAction.NEVER,
+          animateMoves: true,
+        }),
+      );
+      // the scene has it as it is
+      expect(h.elements[0].width).toBe(element.width + 40);
+      expect(duration).toBeGreaterThan(0);
+
+      // a frame halfway there
+      frame = ARRIVAL + duration / 2;
+      renderElement.mockClear();
+      await waitFor(() =>
+        expect(widthDrawn()).toBeCloseTo(element.width + 20, 6),
+      );
+
+      // and one when it got there
+      frame = ARRIVAL + duration;
+      renderElement.mockClear();
+      await waitFor(() => expect(widthDrawn()).toBe(element.width + 40));
+    } finally {
+      delete (document as { timeline?: unknown }).timeline;
+      restoreOriginalGetBoundingClientRect();
+    }
+  });
+
+  it("has the cursor glide along of who has it selected, or holds the pointer on it", async () => {
+    const { element } = await setup();
+    const collaborators = new Map([
+      ["selects" as SocketId, { selectedElementIds: { [element.id]: true } }],
+      ["draws" as SocketId, {}],
+      ["elsewhere" as SocketId, {}],
+      ["idle" as SocketId, {}],
+    ]) as Map<SocketId, Collaborator>;
+    act(() => h.app.api.updateScene({ collaborators }));
+    // held pointers: one on the element's corner, one far from it
+    vi.spyOn(h.app.remoteCursors, "heldAt").mockImplementation(
+      (socketId) =>
+        ({
+          draws: { x: element.x + element.width + 60, y: element.y },
+          elsewhere: { x: element.x + 2000, y: element.y },
+        }[socketId as string] ?? null),
+    );
+    const glideHeld = vi.spyOn(h.app.remoteCursors, "glideHeld");
+
+    act(() =>
+      h.app.api.updateScene({
+        elements: [{ ...moved(element, 0), width: element.width + 40 }],
+        captureUpdate: CaptureUpdateAction.NEVER,
+        animateMoves: true,
+      }),
+    );
+
+    expect(glideHeld.mock.calls.map(([socketId]) => socketId).sort()).toEqual([
+      "draws",
+      "selects",
+    ]);
+    expect(glideHeld.mock.calls[0][1]).toBeGreaterThan(0);
   });
 
   it("shows a moved element where it is without it", async () => {
@@ -97,10 +193,10 @@ describe("updateScene with animateMoves", () => {
 
     expect(h.elements[0].x).toBe(50);
     expect(
-      h.app.remoteMoves.offsets(
+      h.app.remoteMoves.show(
         performance.now(),
         h.app.scene.getNonDeletedElementsMap(),
-      ).size,
+      ).offsets.size,
     ).toBe(0);
   });
 
@@ -115,15 +211,15 @@ describe("updateScene with animateMoves", () => {
       }),
     );
     expect(
-      h.app.remoteMoves.offsets(before, h.app.scene.getNonDeletedElementsMap())
-        .size,
+      h.app.remoteMoves.show(before, h.app.scene.getNonDeletedElementsMap())
+        .offsets.size,
     ).toBe(1);
 
     act(() => h.app.api.resetScene());
 
     expect(
-      h.app.remoteMoves.offsets(before, h.app.scene.getNonDeletedElementsMap())
-        .size,
+      h.app.remoteMoves.show(before, h.app.scene.getNonDeletedElementsMap())
+        .offsets.size,
     ).toBe(0);
   });
 });

@@ -47,7 +47,7 @@ import {
   getElementLinkImg,
   getLinkHandleFromCoords,
 } from "../components/hyperlink/helpers";
-import { frameTime } from "../remoteMoves";
+import { frameTime, withShownElements } from "../remoteMoves";
 import { addElementRenderOffsets } from "../renderOverrides";
 
 import {
@@ -336,9 +336,9 @@ const renderLinkIcon = (
 const _renderStaticScene = ({
   canvas,
   rc,
-  elementsMap,
-  allElementsMap,
-  visibleElements,
+  elementsMap: givenElementsMap,
+  allElementsMap: givenAllElementsMap,
+  visibleElements: givenVisibleElements,
   scale,
   appState: unsnappedAppState,
   renderConfig: givenRenderConfig,
@@ -347,22 +347,37 @@ const _renderStaticScene = ({
     return;
   }
 
-  // What glides is drawn where it is in this frame. Asked for here and not
+  // What glides is drawn as it is shown in this frame. Asked for here and not
   // by the caller: a throttled draw runs a frame after it was asked for. And
   // for the elements drawn here, which can be from before the newest step.
-  const glides = givenRenderConfig.elementGlides?.offsets(
+  const glides = givenRenderConfig.elementGlides?.show(
     frameTime(canvas.ownerDocument),
-    elementsMap,
+    givenElementsMap,
   );
-  const renderConfig = glides?.size
+  const renderConfig = glides?.offsets.size
     ? {
         ...givenRenderConfig,
         elementRenderOverrides: addElementRenderOffsets(
           givenRenderConfig.elementRenderOverrides,
-          glides,
+          glides.offsets,
         ),
       }
     : givenRenderConfig;
+  // an element on its way to another size or shape is drawn as another one,
+  // and is that one to everything drawn with it: its label, what it clips
+  const reshaped = glides?.elements.size ? glides.elements : null;
+  const elementsMap = reshaped
+    ? withShownElements(givenElementsMap, reshaped)
+    : givenElementsMap;
+  const allElementsMap = reshaped
+    ? withShownElements(givenAllElementsMap, reshaped)
+    : givenAllElementsMap;
+  const visibleElements = reshaped
+    ? givenVisibleElements.map(
+        (element) =>
+          (reshaped.get(element.id) as typeof element | undefined) ?? element,
+      )
+    : givenVisibleElements;
 
   const { renderGrid = true, isExporting } = renderConfig;
   // export draws vectors, not cached bitmaps — nothing to keep on the grid

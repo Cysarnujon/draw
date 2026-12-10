@@ -479,6 +479,12 @@ const GOOGLE_DRIVE_AUTOPLAYED = new WeakSet<HTMLIFrameElement>();
 
 const MAX_EMBEDDABLE_VIEWPORT_SCALE = 4;
 
+/**
+ * How far from an element that starts gliding, in px on screen, a
+ * collaborator's held pointer counts as the one that changes it.
+ */
+const HELD_CURSOR_REACH = 48;
+
 const gesture: Gesture = {
   pointers: new Map(),
   lastCenter: null,
@@ -4882,6 +4888,51 @@ class App extends React.Component<AppProps, AppState> {
   /**
    * Update the scene with new elements, appState or collaborators.
    */
+  /**
+   * The collaborators who are changing the elements that start gliding have
+   * their held cursors glide along: who has one of them selected, or holds
+   * the pointer down on one (while it is drawn it isn't selected yet).
+   */
+  private glideHeldCursors(
+    glides: ReadonlyMap<ExcalidrawElement["id"], number>,
+    elements: readonly ExcalidrawElement[],
+  ) {
+    let gliding: ExcalidrawElement[] | null = null;
+    for (const [socketId, collaborator] of this.state.collaborators) {
+      let duration: number | undefined;
+      const selected = collaborator.selectedElementIds;
+      if (selected) {
+        for (const [id, glideDuration] of glides) {
+          if (selected[id]) {
+            duration = glideDuration;
+            break;
+          }
+        }
+      }
+      const pointer =
+        duration === undefined ? this.remoteCursors.heldAt(socketId) : null;
+      if (pointer) {
+        gliding ??= elements.filter((element) => glides.has(element.id));
+        // the pointer can be an update ahead of the element, or behind it
+        const reach = HELD_CURSOR_REACH / this.state.zoom.value;
+        const elementsMap = this.scene.getNonDeletedElementsMap();
+        const held = gliding.find((element) => {
+          const [x1, y1, x2, y2] = getElementBounds(element, elementsMap);
+          return (
+            pointer.x >= x1 - reach &&
+            pointer.x <= x2 + reach &&
+            pointer.y >= y1 - reach &&
+            pointer.y <= y2 + reach
+          );
+        });
+        duration = held && glides.get(held.id);
+      }
+      if (duration !== undefined) {
+        this.remoteCursors.glideHeld(socketId, duration);
+      }
+    }
+  }
+
   public updateScene = withBatchedUpdates(
     <K extends keyof AppState>(sceneData: {
       elements?: SceneData["elements"];
@@ -4900,10 +4951,11 @@ class App extends React.Component<AppProps, AppState> {
        */
       captureUpdate?: SceneData["captureUpdate"];
       /**
-       * Shows elements that only moved gliding to where they are now, instead
-       * of jumping there. For moves that come in steps, as a collaborator's
-       * drag does: the steps then show as one move. Only how they are drawn
-       * changes, the scene has them where they are right away.
+       * Shows elements that moved, were resized or rotated, or had points
+       * moved, gliding to how they are now instead of jumping there. For
+       * changes that come in steps, as a collaborator's drag does: the steps
+       * then show as one move. Only how they are drawn changes, the scene has
+       * them as they are right away.
        *
        * A collaborator's cursor that drags them glides along, when its
        * pointer comes through `updateCollaboratorPointer()`.
@@ -4947,19 +4999,7 @@ class App extends React.Component<AppProps, AppState> {
             )
           : null;
         if (glides) {
-          // a collaborator who has one of them selected is who moves them
-          for (const [socketId, collaborator] of this.state.collaborators) {
-            const selected = collaborator.selectedElementIds;
-            if (!selected) {
-              continue;
-            }
-            for (const [id, duration] of glides) {
-              if (selected[id]) {
-                this.remoteCursors.glideHeld(socketId, duration);
-                break;
-              }
-            }
-          }
+          this.glideHeldCursors(glides, elements);
         }
         this.scene.replaceAllElements(elements);
       }

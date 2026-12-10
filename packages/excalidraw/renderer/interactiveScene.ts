@@ -1909,7 +1909,7 @@ const _renderInteractiveScene = ({
 
       const selections: ElementSelectionBorder[] = [];
       // an outline goes with its element while that glides
-      const glides = app.remoteMoves.offsets(
+      const glides = app.remoteMoves.show(
         frameTime(canvas.ownerDocument),
         elementsMap,
       );
@@ -1951,8 +1951,9 @@ const _renderInteractiveScene = ({
         }
 
         if (selectionColors.length) {
-          const coords = getElementAbsoluteCoords(element, elementsMap, true);
-          const glide = glides.get(element.id);
+          const shown = glides.elements.get(element.id) ?? element;
+          const coords = getElementAbsoluteCoords(shown, elementsMap, true);
+          const glide = glides.offsets.get(element.id);
           const [x1, y1, x2, y2, cx, cy] = glide
             ? [
                 coords[0] + glide.x,
@@ -1964,7 +1965,7 @@ const _renderInteractiveScene = ({
               ]
             : coords;
           selections.push({
-            angle: element.angle,
+            angle: shown.angle,
             x1,
             y1,
             x2,

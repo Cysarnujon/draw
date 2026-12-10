@@ -375,6 +375,12 @@ export class RemoteCursorTimeline {
     }
   }
 
+  /** Where the pointer is, while it is held and shown as it arrives. */
+  get heldAt() {
+    const newest = this.newest;
+    return this.live && newest ? { x: newest.x, y: newest.y } : null;
+  }
+
   private append(
     { t, x, y }: CollaboratorPointerSample,
     button: TimelineSample["button"],
@@ -954,6 +960,14 @@ export class RemoteCursors {
    */
   glideHeld(socketId: SocketId, duration: number) {
     this.timelines.get(socketId)?.glideHeld(duration);
+  }
+
+  /**
+   * Where a collaborator's pointer is, in scene coordinates, while it is held
+   * down and shown as it arrives. `null` otherwise.
+   */
+  heldAt(socketId: SocketId) {
+    return this.timelines.get(socketId)?.heldAt ?? null;
   }
 
   getLaserColor(socketId: SocketId) {
