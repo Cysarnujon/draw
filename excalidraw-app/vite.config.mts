@@ -143,8 +143,12 @@ export default defineConfig(({ mode }) => {
   // so we don't precache it (the app caches it once the TTD dialog is opened,
   // see `cacheMermaidChunks`). Populated at build time by `lazyChunksPlugin`.
   const mermaidChunkFileNames = new Set<string>();
+  const basePath = envVars.VITE_APP_BASE_PATH || "/";
+  const basePathPrefix = basePath.endsWith("/") ? basePath : `${basePath}/`;
+  const basePathPattern = basePathPrefix.replaceAll("/", "\\/");
   // https://vitejs.dev/config/
   return {
+    base: basePath,
     css: {
       preprocessorOptions: {
         scss: {
@@ -256,9 +260,12 @@ export default defineConfig(({ mode }) => {
           // network, so that unknown paths get the server's 404.
           // To add a path, add it to APP_ROUTES.
           navigateFallbackAllowlist: [
-            /^\/(\?|$)/,
+            new RegExp(`^${basePathPattern}(\\?|$)`),
             ...Object.values(APP_ROUTES).map(
-              (route) => new RegExp(`^${route}(\\?|$)`),
+              (route) =>
+                new RegExp(
+                  `^${basePathPattern}${route.slice(1)}(\\?|$)`,
+                ),
             ),
           ],
           // don't precache fonts, locales and separate chunks
@@ -402,14 +409,14 @@ export default defineConfig(({ mode }) => {
               type: "image/png",
             },
           ],
-          start_url: "/",
-          id: "excalidraw",
+          start_url: basePath,
+          id: basePath,
           display: "standalone",
           theme_color: "#121212",
           background_color: "#ffffff",
           file_handlers: [
             {
-              action: "/",
+              action: basePath,
               accept: {
                 "application/vnd.excalidraw+json": [".excalidraw"],
               },
