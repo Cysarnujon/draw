@@ -15,43 +15,15 @@ import type {
 } from "@excalidraw/element/types";
 
 import { COLLAB_UPDATE_INTERVAL } from "./pointerBatcher";
-
-// all durations below are in ms
-
-/**
- * A glide lasts this much longer than the updates it follows are apart, so
- * one that arrives late finds the element still moving. An element that came
- * to a stop between two updates shows as a hitch.
- */
-const GLIDE_MARGIN = 12;
-const MIN_GLIDE_DURATION = 24;
-const MAX_GLIDE_DURATION = 150;
-/**
- * Updates closer than this arrived together, after a stall on the way: they
- * say nothing about the pace they were sent at.
- */
-const MIN_UPDATE_GAP = 8;
-/** Updates further apart than this: what's moved paused in between. */
-const MAX_UPDATE_GAP = 120;
-/** How much each update counts toward the sender's average pace. */
-const PACE_SMOOTHING = 0.25;
-/**
- * More elements than this changed by one update are shown as they are: a
- * glide draws them on every frame, which costs more the more there are.
- */
-export const MAX_GLIDING_ELEMENTS = 128;
-/**
- * As `MAX_GLIDING_ELEMENTS`, for elements that change in more than where
- * they are (resized, rotated, a line with points moved). These cost more: one
- * that only moves is drawn from what is cached for it, these are drawn anew
- * in every frame.
- */
-export const MAX_RESHAPING_ELEMENTS = 32;
-/**
- * An element of more values than this (a freehand line of many points) is
- * shown as it is.
- */
-const MAX_ELEMENT_VALUES = 1024;
+import {
+  MAX_GLIDING_ELEMENTS,
+  MAX_PACED_UPDATE_GAP,
+  MAX_RESHAPING_ELEMENTS,
+  MAX_RESHAPING_VALUES,
+  MIN_PACED_UPDATE_GAP,
+  REMOTE_PACE_SMOOTHING,
+  glideDuration,
+} from "./remoteAnimation";
 
 /**
  * As `Glide`, for any number of values that change together: how far from
@@ -152,20 +124,16 @@ export class UpdatePace {
   /** Notes a step that arrived at `now`, and returns how long to glide. */
   next(now: number) {
     const gap = now - this.last;
-    if (gap >= MIN_UPDATE_GAP) {
+    if (gap >= MIN_PACED_UPDATE_GAP) {
       this.last = now;
-      if (gap <= MAX_UPDATE_GAP) {
+      if (gap <= MAX_PACED_UPDATE_GAP) {
         this.interval =
           this.interval === null
             ? gap
-            : this.interval + (gap - this.interval) * PACE_SMOOTHING;
+            : this.interval + (gap - this.interval) * REMOTE_PACE_SMOOTHING;
       }
     }
-    return clamp(
-      (this.interval ?? COLLAB_UPDATE_INTERVAL) + GLIDE_MARGIN,
-      MIN_GLIDE_DURATION,
-      MAX_GLIDE_DURATION,
-    );
+    return glideDuration(this.interval ?? COLLAB_UPDATE_INTERVAL);
   }
 }
 
@@ -269,7 +237,7 @@ const stepBetween = (before: ExcalidrawElement, after: ExcalidrawElement) => {
     }
     // points that didn't move stay out of it: most lines only move
     if (to.some(([x, y], i) => x !== from[i][0] || y !== from[i][1])) {
-      if (OWN + to.length * 2 > MAX_ELEMENT_VALUES) {
+      if (OWN + to.length * 2 > MAX_RESHAPING_VALUES) {
         return null;
       }
       for (let i = 0; i < to.length; i++) {
@@ -454,7 +422,7 @@ export class RemoteMoves {
     let reshaped: Map<ExcalidrawElement["id"], ExcalidrawElement> | null = null;
     for (const [id, entry] of this.entries) {
       const { glide, target } = entry;
-      if (!glide.isMoving(now) && now - entry.movedAt > MAX_UPDATE_GAP) {
+      if (!glide.isMoving(now) && now - entry.movedAt > MAX_PACED_UPDATE_GAP) {
         // the move is over, and so is what was known of its pace
         this.entries.delete(id);
         continue;

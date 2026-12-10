@@ -1,6 +1,11 @@
 import { clamp } from "@excalidraw/math";
 
 import { COLLAB_UPDATE_INTERVAL } from "./pointerBatcher";
+import {
+  MAX_PACED_UPDATE_GAP,
+  REMOTE_ANIMATION_MARGIN,
+  REMOTE_PACE_SMOOTHING,
+} from "./remoteAnimation";
 import { Glide } from "./remoteMoves";
 
 import type { CollaboratorPointer, Collaborator, SocketId } from "./types";
@@ -57,14 +62,13 @@ type TimelineSample = RemotePointerPlaybackPoint & {
   synthetic?: true;
 };
 
-// all durations below are in ms
+// All durations below are in ms. What a cursor shares with the elements it
+// changes is in `remoteAnimation.ts`.
 
 /** Shortest delay kept behind the newest sample. */
 const MIN_PLAYBACK_DELAY = 30;
 /** Longest delay kept behind the newest sample. */
 const MAX_PLAYBACK_DELAY = 400;
-/** Headroom added on top of the measured update interval and jitter. */
-const PLAYBACK_DELAY_MARGIN = 12;
 /**
  * How long past the newest sample the cursor may keep moving on its own,
  * when an update is later than playback allowed for. Bridges the gap
@@ -131,17 +135,6 @@ const MAX_FRAME_GAP = 50;
  * clients send it every 50 ms, apart from what it moves.
  */
 const SCENE_PACED_INTERVAL = COLLAB_UPDATE_INTERVAL * 1.25;
-/**
- * How much each update counts toward the sender's average pace. Single
- * intervals vary by a frame either way, the samples batched together are
- * whole frames apart.
- */
-const UPDATE_INTERVAL_SMOOTHING = 0.25;
-/**
- * Longest interval between two updates that still tells the sender's pace:
- * longer, the pointer paused in between.
- */
-const MAX_UPDATE_INTERVAL = 100;
 /**
  * Updates without timestamps are stamped on arrival, which tells too little
  * about their jitter to play them back any closer.
@@ -244,7 +237,7 @@ export class RemoteCursorTimeline {
     // starting closer to the sender would mean guessing on every update,
     // and fast moves overshoot or lag behind the guess
     return clamp(
-      this.requiredDelay + PLAYBACK_DELAY_MARGIN,
+      this.requiredDelay + REMOTE_ANIMATION_MARGIN,
       MIN_PLAYBACK_DELAY,
       MAX_PLAYBACK_DELAY,
     );
@@ -302,7 +295,7 @@ export class RemoteCursorTimeline {
     if (
       this.source === "samples" &&
       prevNewest?.button === button &&
-      newest.t - prevNewestTime <= MAX_UPDATE_INTERVAL
+      newest.t - prevNewestTime <= MAX_PACED_UPDATE_GAP
     ) {
       // a moving pointer, sent at the sender's own pace (button and tool
       // changes go out at once, off pace)
@@ -311,7 +304,7 @@ export class RemoteCursorTimeline {
         this.updateInterval === null
           ? interval
           : this.updateInterval +
-            (interval - this.updateInterval) * UPDATE_INTERVAL_SMOOTHING;
+            (interval - this.updateInterval) * REMOTE_PACE_SMOOTHING;
     }
     this.arrivedAt = now;
     if (button === "down" && prevNewest?.button !== "down") {

@@ -325,6 +325,7 @@ import {
 import { ElementCanvasButtons } from "../components/ElementCanvasButtons";
 import { LaserTrails } from "../laserTrails";
 import { RemoteCursors } from "../remoteCursors";
+import { HELD_CURSOR_REACH } from "../remoteAnimation";
 import { RemoteMoves } from "../remoteMoves";
 import { withBatchedUpdates, withBatchedUpdatesThrottled } from "../reactUtils";
 import { isOverScrollBars } from "../scene/scrollbars";
@@ -478,12 +479,6 @@ const YOUTUBE_VIDEO_STATES = new Map<
 const GOOGLE_DRIVE_AUTOPLAYED = new WeakSet<HTMLIFrameElement>();
 
 const MAX_EMBEDDABLE_VIEWPORT_SCALE = 4;
-
-/**
- * How far from an element that starts gliding, in px on screen, a
- * collaborator's held pointer counts as the one that changes it.
- */
-const HELD_CURSOR_REACH = 48;
 
 const gesture: Gesture = {
   pointers: new Map(),

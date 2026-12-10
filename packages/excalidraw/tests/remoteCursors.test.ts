@@ -9,6 +9,7 @@ import {
   type CollaboratorPointerSample,
   type RemotePointerPlaybackPoint,
 } from "../remoteCursors";
+import { glideDuration } from "../remoteAnimation";
 import { Glide } from "../remoteMoves";
 
 import type { Collaborator, SocketId } from "../types";
@@ -797,7 +798,7 @@ describe("RemoteCursorTimeline with a button held", () => {
       (t) => ({ x: t * SPEED, button: t < 500 ? "up" : "down" }),
       2000,
     );
-    const DURATION = COLLAB_UPDATE_INTERVAL + 12;
+    const DURATION = glideDuration(COLLAB_UPDATE_INTERVAL);
     // what the pointer drags: each update puts it where the pointer is, and
     // it is shown gliding there
     const dragged = new Glide();
@@ -862,7 +863,7 @@ describe("RemoteCursorTimeline with a button held", () => {
         timeline.push(batch, arrival);
         if (batch.button === "down" && arrival < 1000) {
           // only the first drag moves something that glides
-          timeline.glideHeld(COLLAB_UPDATE_INTERVAL + 12);
+          timeline.glideHeld(glideDuration(COLLAB_UPDATE_INTERVAL));
         }
       }
       const { cursor } = timeline.frame(now);

@@ -11,9 +11,12 @@ import type { ExcalidrawElement } from "@excalidraw/element/types";
 
 import { COLLAB_UPDATE_INTERVAL } from "../pointerBatcher";
 import {
-  Glide,
   MAX_GLIDING_ELEMENTS,
   MAX_RESHAPING_ELEMENTS,
+  glideDuration,
+} from "../remoteAnimation";
+import {
+  Glide,
   RemoteMoves,
   UpdatePace,
   ValuesGlide,
@@ -83,7 +86,7 @@ describe("Glide", () => {
     for (let now = 0; now < 1000; now += FRAME) {
       while (nextStep <= now) {
         at += STEP;
-        glide.follow(STEP, 0, nextStep, every + 12);
+        glide.follow(STEP, 0, nextStep, glideDuration(every));
         nextStep += every;
       }
       shown.push(at + glide.offsetAt(now).x);
